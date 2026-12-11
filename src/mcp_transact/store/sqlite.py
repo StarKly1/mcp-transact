@@ -23,6 +23,11 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
     PRIMARY KEY (tool_name, idem_key)
 );
 CREATE INDEX IF NOT EXISTS idx_idempotency_expires ON idempotency_keys (expires_at);
+CREATE TABLE IF NOT EXISTS consumed_tokens (
+    token_digest TEXT PRIMARY KEY,
+    consumed_at REAL NOT NULL,
+    expires_at REAL NOT NULL
+);
 """
 
 
@@ -96,6 +101,21 @@ class SQLiteTransactStore:
                 "WHERE tool_name = ? AND idem_key = ? AND status = 'IN_FLIGHT'",
                 (tool_name, key),
             )
+
+    def consume_confirm_token(self, *, token_digest: str, now: float, expires_at: float) -> bool:
+        with self._immediate_tx() as conn:
+            conn.execute("DELETE FROM consumed_tokens WHERE expires_at <= ?", (now,))
+            existing = conn.execute(
+                "SELECT 1 FROM consumed_tokens WHERE token_digest = ?", (token_digest,)
+            ).fetchone()
+            if existing is not None:
+                return False
+            conn.execute(
+                "INSERT INTO consumed_tokens (token_digest, consumed_at, expires_at) "
+                "VALUES (?, ?, ?)",
+                (token_digest, now, expires_at),
+            )
+            return True
 
     def close(self) -> None:
         with self._lock:
