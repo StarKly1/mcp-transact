@@ -1,0 +1,1 @@
+"""Transactional safety guards."""
